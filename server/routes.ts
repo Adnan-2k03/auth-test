@@ -31,6 +31,8 @@ const DEV_MODE = process.env.AUTH_DISABLED === "true";
 // Choose authentication middleware based on mode
 const authMiddleware = DEV_MODE ? devAuthMiddleware : isAuthenticated;
 
+import { setupAuth, registerAuthRoutes } from "./replit_integrations/auth";
+
 export async function registerRoutes(app: Express): Promise<Server> {
   // Serve service worker and manifest (must be before authentication)
   app.get('/sw.js', (req, res) => {
@@ -51,15 +53,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     res.sendFile(offlinePath);
   });
 
-  // Setup authentication (skip in dev mode)
-  if (DEV_MODE) {
-    console.log("\n🔓 [DEV MODE] Authentication is DISABLED for development");
-    console.log("   All routes will use a mock development user");
-    await ensureDevUser();
-  } else {
-    console.log("\n🔐 [PRODUCTION MODE] Authentication is ENABLED");
-    await setupAuth(app);
-  }
+  // Setup Replit Auth
+  await setupAuth(app);
+  registerAuthRoutes(app);
 
   // Use JWT middleware for native app support
   app.use(jwtAuthMiddleware);
