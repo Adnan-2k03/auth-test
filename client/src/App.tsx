@@ -11,9 +11,13 @@ import { TestAdsProvider } from "@/contexts/TestAdsContext";
 import { useState, useEffect } from "react";
 
 // Hooks
-import { useAuth } from "@/hooks/useAuth";
+import { useAuth } from "@/hooks/use-auth";
 import { useFeatureFlags } from "@/hooks/useFeatureFlags";
 import { getApiUrl } from "@/lib/api";
+
+// Replit Sidebar
+import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
+import { AppSidebar } from "@/components/app-sidebar"
 
 // Components
 import { LandingPage } from "@/components/LandingPage";
@@ -50,6 +54,24 @@ import { initializeAdMob, showAppOpenAd } from "@/lib/admob";
 import { FloatingVoiceOverlay } from "@/components/FloatingVoiceOverlay";
 import { RewardsOverlay } from "@/components/RewardsOverlay";
 import { subscribeToOverlayState } from "@/lib/voice-overlay-plugin";
+import { Moon, Sun } from "lucide-react";
+import { useTheme } from "@/components/ThemeProvider";
+import { Button } from "@/components/ui/button";
+
+function ThemeToggle() {
+  const { theme, setTheme } = useTheme();
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+    >
+      <Sun className="h-[1.2rem] w-[1.2rem] rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
+      <Moon className="absolute h-[1.2rem] w-[1.2rem] rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
+      <span className="sr-only">Toggle theme</span>
+    </Button>
+  );
+}
 
 // Types
 import type { User } from "@shared/schema";
@@ -58,7 +80,7 @@ const mapUserForComponents = (user: User | null) => {
   if (!user) return undefined;
   return {
     id: user.id,
-    gamertag: user.gamertag || "",
+    gamertag: (user as any).gamertag || "",
     firstName: user.firstName ?? undefined,
     lastName: user.lastName ?? undefined,
     profileImageUrl: user.profileImageUrl ?? undefined,
@@ -68,24 +90,24 @@ const mapUserForComponents = (user: User | null) => {
     longitude: user.longitude ?? undefined,
     age: user.age ?? undefined,
     preferredGames: user.preferredGames ?? undefined,
-    isAdmin: user.isAdmin ?? false,
+    isAdmin: (user as any).isAdmin ?? false,
   };
 };
 
 function Router() {
-  // Real authentication using useAuth hook
-  const { user, isLoading, isFetching, isAuthenticated } = useAuth();
-  const { data: serverUser } = useQuery<User>({
+  const { user: replitUser, isLoading, isAuthenticated, logout } = useAuth();
+  const { data: serverUser, isFetching } = useQuery<User | null>({
     queryKey: ["/api/auth/user"],
-    enabled: isAuthenticated
+    enabled: isAuthenticated,
+    retry: false
   });
+  const user = serverUser;
   const { getContainerClass } = useLayout();
   const { isFeatureVisible, isFeatureLocked } = useFeatureFlags();
   const [location, setLocation] = useLocation();
 
-  // Helper to map URL to page name
-  const getPageFromUrl = (url: string): "home" | "search" | "create" | "profile" | "messages" | "voice-channels" | "settings" | "profile-setup" | "connections" | "ads" | "feedback" | "groups" | "tournaments" | "earn" => {
-    const urlToPage: { [key: string]: "home" | "search" | "profile" | "messages" | "voice-channels" | "settings" | "profile-setup" | "connections" | "ads" | "feedback" | "groups" | "tournaments" | "earn" } = {
+  const getPageFromUrl = (url: string): any => {
+    const urlToPage: { [key: string]: any } = {
       "/": "home",
       "/discover": "search",
       "/connections": "connections",
@@ -103,28 +125,10 @@ function Router() {
     return urlToPage[url] || "home";
   };
 
-  // ALL hooks must be called before any early returns
-  // Initialize currentPage based on the current URL location
-  const [currentPage, setCurrentPage] = useState<
-    | "home"
-    | "search"
-    | "create"
-    | "profile"
-    | "messages"
-    | "voice-channels"
-    | "settings"
-    | "profile-setup"
-    | "connections"
-    | "ads"
-    | "feedback"
-    | "groups"
-    | "tournaments"
-    | "earn"
-  >(() => getPageFromUrl(location));
+  const [currentPage, setCurrentPage] = useState(() => getPageFromUrl(location));
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [showAuthPage, setShowAuthPage] = useState(false);
 
-  // Helper function to map page names to URLs and navigate
   const handleNavigation = (page: string) => {
     const pageToUrl: { [key: string]: string } = {
       "home": "/",
@@ -142,7 +146,6 @@ function Router() {
       "profile-setup": "/profile-setup",
     };
 
-    // Pages with dedicated routes - navigate to URL
     if (pageToUrl[page]) {
       const url = pageToUrl[page];
       if (location !== url) {
@@ -150,12 +153,10 @@ function Router() {
       }
     }
     
-    // Always update state
     setCurrentPage(page as any);
     setShowCreateForm(false);
   };
 
-  // Sync currentPage state with URL location changes
   useEffect(() => {
     const pageFromUrl = getPageFromUrl(location);
     if (pageFromUrl !== currentPage) {
@@ -163,19 +164,17 @@ function Router() {
     }
   }, [location, currentPage]);
 
-  // Auto-redirect authenticated users without gamertag to profile setup
   useEffect(() => {
     if (
       isAuthenticated &&
       user &&
-      !user.gamertag &&
+      !(user as any).gamertag &&
       currentPage !== "profile-setup"
     ) {
       setLocation("/profile-setup");
     }
   }, [isAuthenticated, user, currentPage]);
 
-  // Show loading while authentication is being checked or refetched - MUST come after ALL hooks
   if (isLoading || (isFetching && !isAuthenticated)) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
@@ -192,11 +191,8 @@ function Router() {
   };
 
   const handleAuthSuccess = () => {
-    // Give the token a moment to settle in storage before refetching
     setTimeout(() => {
-      // Invalidate auth query to refetch user data without page reload
       queryClient.invalidateQueries({ queryKey: ["/api/auth/user"] });
-      // Clear all user-related queries to fetch fresh data for new user
       queryClient.invalidateQueries({ queryKey: ["/api/users"] });
       queryClient.invalidateQueries({ queryKey: ["/api/user/connections"] });
       queryClient.invalidateQueries({ queryKey: ["/api/connection-requests"] });
@@ -204,7 +200,6 @@ function Router() {
       queryClient.invalidateQueries({ queryKey: ["/api/user/credits"] });
       setShowAuthPage(false);
       
-      // Check if there's a pending invite code from pre-login attempt
       const pendingInviteCode = sessionStorage.getItem('pendingInviteCode');
       if (pendingInviteCode) {
         setLocation(`/join-channel/${pendingInviteCode}`);
@@ -217,37 +212,7 @@ function Router() {
   };
 
   const handleLogout = async () => {
-    try {
-      // Import AuthStorage for clearing token
-      const { AuthStorage } = await import("./lib/storage");
-      
-      // Clear admin token if present
-      sessionStorage.removeItem("adminToken");
-      
-      // Clear JWT token from all storage locations BEFORE logout
-      await AuthStorage.removeToken();
-      
-      // Invalidate auth cache
-      queryClient.invalidateQueries({ queryKey: ["/api/auth/user"] });
-      
-      // Use fetch with getApiUrl to ensure it hits the backend, even in cross-origin deployments
-      try {
-        const response = await fetch(getApiUrl("/api/auth/logout"), {
-          method: "POST",
-          credentials: "include",
-        });
-      } catch (logoutError) {
-        console.error("Logout API error:", logoutError);
-        // Continue with redirect even if logout fails
-      }
-      
-      // Redirect to home page after logout
-      window.location.href = "/";
-    } catch (error) {
-      console.error("Logout error:", error);
-      // Even if logout fails, redirect to home
-      window.location.href = "/";
-    }
+    logout();
   };
 
   const handleCreateMatch = () => {
@@ -259,19 +224,11 @@ function Router() {
   };
 
   const handleSubmitMatch = async (data: any) => {
-    if (showCreateForm === false) return; // Prevent double trigger if already closed
-    try {
-      // CreateMatchForm already handles the API call and credits deduction
-      // We just need to close the form here
-      setShowCreateForm(false);
-    } catch (error) {
-      console.error("Error updating UI after match creation:", error);
-    }
+    setShowCreateForm(false);
   };
 
   const handleAcceptMatch = async (matchId: string, accepterId: string) => {
     try {
-      // Create a match connection
       const response = await fetch(getApiUrl("/api/match-connections"), {
         method: "POST",
         headers: {
@@ -289,17 +246,11 @@ function Router() {
         throw new Error(errorData.message || "Failed to apply to match");
       }
 
-      const connection = await response.json();
-      console.log("Match application sent successfully:", connection);
-
-      // Invalidate queries to refresh the UI
       queryClient.invalidateQueries({ queryKey: ["/api/match-requests"] });
       queryClient.invalidateQueries({ queryKey: ["/api/user/connections"] });
 
-      // The WebSocket will handle real-time updates
     } catch (error) {
       console.error("Error applying to match:", error);
-      // TODO: Show error message to user
     }
   };
 
@@ -321,14 +272,10 @@ function Router() {
         throw new Error(errorData.message || "Failed to hide match request");
       }
 
-      console.log("Match request hidden successfully");
-
-      // Refresh hidden matches list and match feed
       queryClient.invalidateQueries({ queryKey: ["/api/hidden-matches"] });
       queryClient.invalidateQueries({ queryKey: ["/api/match-requests"] });
     } catch (error) {
       console.error("Error hiding match request:", error);
-      // TODO: Show error message to user
     }
   };
 
@@ -344,20 +291,16 @@ function Router() {
         throw new Error(errorData.message || "Failed to delete match request");
       }
 
-      console.log("Match request deleted successfully");
-
-      // Invalidate all match-related queries to force a refetch
       await queryClient.refetchQueries({ queryKey: ["/api/match-requests"] });
     } catch (error) {
       console.error("Error deleting match request:", error);
-      // TODO: Show error message to user
     }
   };
 
   const renderMainContent = () => {
     if (showCreateForm) {
       return (
-        <div className="md:ml-20 pt-16 md:pt-6 pb-16 md:pb-6 px-4">
+        <div className="pt-6 pb-6 px-4">
           <CreateMatchForm
             onSubmit={handleSubmitMatch}
             onCancel={handleCancelCreate}
@@ -369,7 +312,7 @@ function Router() {
     switch (currentPage) {
       case "home":
         return (
-          <div className="md:ml-20 pt-16 md:pt-6 pb-16 md:pb-6 px-4">
+          <div className="pt-6 pb-6 px-4">
             <PushNotificationPrompt />
             <MatchFeed
               onCreateMatch={handleCreateMatch}
@@ -382,21 +325,21 @@ function Router() {
         );
       case "profile":
         return (
-          <div className="md:ml-20 pt-16 md:pt-6 pb-16 md:pb-6 px-4">
+          <div className="pt-6 pb-6 px-4">
             <div className={`${getContainerClass()} mx-auto`}>
               <h1 className="text-2xl font-bold text-foreground mb-6">
                 My Profile
               </h1>
-              {user && user.gamertag && (
+              {user && (user as any).gamertag && (
                 <UserProfile
                   {...mapUserForComponents(user as User | null)}
                   id={user.id}
-                  gamertag={user.gamertag}
+                  gamertag={(user as any).gamertag}
                   isOwn={true}
                   onEdit={() => handleNavigation("profile-setup")}
                 />
               )}
-              {user && !user.gamertag && (
+              {user && !(user as any).gamertag && (
                 <div className="p-6 bg-card rounded-lg border">
                   <h3 className="font-semibold mb-2">Complete Your Profile</h3>
                   <p className="text-sm text-muted-foreground mb-4">
@@ -417,19 +360,19 @@ function Router() {
         );
       case "connections":
         return (
-          <div className="md:ml-20 pt-16 md:pt-6 pb-16 md:pb-6 px-4">
+          <div className="pt-6 pb-6 px-4">
             <Connections currentUserId={user?.id} />
           </div>
         );
       case "search":
         return (
-          <div className="md:ml-20 pt-16 md:pt-6 pb-16 md:pb-6 px-4">
+          <div className="pt-6 pb-6 px-4">
             <Discover currentUserId={user?.id} />
           </div>
         );
       case "messages":
         return (
-          <div className="md:ml-20 pt-16 md:pt-6 pb-16 md:pb-6 px-4">
+          <div className="pt-6 pb-6 px-4">
             <Messages 
               currentUserId={user?.id}
               onNavigateToVoiceChannels={() => handleNavigation("voice-channels")}
@@ -438,64 +381,63 @@ function Router() {
         );
       case "voice-channels":
         return (
-          <div className="md:ml-20 pt-16 md:pt-6 pb-16 md:pb-6 px-4">
+          <div className="pt-6 pb-6 px-4">
             <VoiceChannelsPage currentUserId={user?.id} />
           </div>
         );
       case "ads":
         return (
-          <div className="md:ml-20 pt-16 md:pt-6 pb-16 md:pb-6 px-4">
+          <div className="pt-6 pb-6 px-4">
             <RewardedAdsPage />
           </div>
         );
       case "earn":
         return (
-          <div className="md:ml-20 pt-16 md:pt-6 pb-16 md:pb-6 px-4">
+          <div className="pt-6 pb-6 px-4">
             <EarnPage currentUserId={user?.id} />
           </div>
         );
       case "feedback":
         return (
-          <div className="md:ml-20 pt-16 md:pt-6 pb-16 md:pb-6 px-4">
+          <div className="pt-6 pb-6 px-4">
             <FeedbackPage />
           </div>
         );
       case "groups":
         return (
-          <div className="md:ml-20 pt-16 md:pt-6 pb-16 md:pb-6 px-4">
+          <div className="pt-6 pb-6 px-4">
             <Groups currentUserId={user?.id} />
           </div>
         );
       case "tournaments":
         return (
-          <div className="md:ml-20 pt-16 md:pt-6 pb-16 md:pb-6 px-4">
-            <Tournaments currentUserId={user?.id} isAdmin={user?.isAdmin as boolean} />
+          <div className="pt-6 pb-6 px-4">
+            <Tournaments currentUserId={user?.id} isAdmin={(user as any)?.isAdmin as boolean} />
           </div>
         );
       case "settings":
         return (
-          <div className="md:ml-20 pt-16 md:pt-6 pb-16 md:pb-6 px-4">
-            <Settings user={user} />
+          <div className="pt-6 pb-6 px-4">
+            <Settings user={user as any} />
           </div>
         );
       case "profile-setup":
         return (
-          <div className="md:ml-20 pt-16 md:pt-6 pb-16 md:pb-6 px-4">
+          <div className="pt-6 pb-6 px-4">
             <ProfileSetup
-              user={user}
+              user={user as any}
               onComplete={() => {
                 handleNavigation("profile");
-                // Trigger a refresh of user data
               }}
               onCancel={() => {
-                handleNavigation(user?.gamertag ? "profile" : "home");
+                handleNavigation((user as any)?.gamertag ? "profile" : "home");
               }}
             />
           </div>
         );
       default:
         return (
-          <div className="md:ml-20 pt-16 md:pt-6 pb-16 md:pb-6 px-4">
+          <div className="pt-6 pb-6 px-4">
             <MatchFeed
               onCreateMatch={handleCreateMatch}
               onAcceptMatch={handleAcceptMatch}
@@ -510,27 +452,22 @@ function Router() {
 
   return (
     <Switch>
-      {/* Admin route */}
       <Route path="/admin">
         {() => <AdminPage />}
       </Route>
       
-      {/* Privacy Policy route */}
       <Route path="/privacy-policy">
         {() => <PrivacyPolicy />}
       </Route>
 
-      {/* Data Deletion Request route */}
       <Route path="/data-deletion-request">
         {() => <DataDeletionRequest />}
       </Route>
 
-      {/* Child Safety Standards route */}
       <Route path="/child-safety-standards">
         {() => <ChildSafetyStandards />}
       </Route>
       
-      {/* Public route for join-channel (works for everyone) */}
       <Route path="/join-channel/:inviteCode">
         {() => (
           <div className="min-h-screen relative">
@@ -539,23 +476,14 @@ function Router() {
         )}
       </Route>
 
-      {/* Tournament players page - no rewards overlay */}
       <Route path="/tournaments/:id/players">
         {() => {
-          if (!isAuthenticated || !user?.gamertag) {
+          if (!isAuthenticated || !(user as any)?.gamertag) {
             return null;
           }
           return (
             <div className="min-h-screen relative" data-hide-rewards-overlay="true">
-              {user && user.gamertag && (
-                <GameNavigation
-                  currentPage="tournaments"
-                  onNavigate={handleNavigation}
-                  user={mapUserForComponents(user as User) as any}
-                  onLogout={handleLogout}
-                />
-              )}
-              <div className="md:ml-20 pt-16 md:pt-6 pb-16 md:pb-6 px-4 relative z-10">
+              <div className="pt-6 pb-6 px-4 relative z-10">
                 <TournamentPlayersPage />
               </div>
             </div>
@@ -566,14 +494,13 @@ function Router() {
       {!isAuthenticated && !isLoading ? (
         <Route
           path="/"
-          component={() => 
-            showAuthPage ? (
-              <AuthPage onAuthSuccess={handleAuthSuccess} />
-            ) : (
-              <LandingPage onShowAuth={handleShowAuth} />
-            )
-          }
-        />
+        >
+          {() => showAuthPage ? (
+            <AuthPage onAuthSuccess={handleAuthSuccess} />
+          ) : (
+            <LandingPage onShowAuth={handleShowAuth} />
+          )}
+        </Route>
       ) : isAuthenticated ? (
         <>
           <Route path="/connections">
@@ -583,14 +510,6 @@ function Router() {
               }
               return (
                 <div className="min-h-screen relative">
-                  {user && user.gamertag && (
-                    <GameNavigation
-                      currentPage={currentPage as "home" | "search" | "create" | "profile" | "messages" | "voice-channels" | "settings" | "profile-setup" | "connections" | "ads"}
-                      onNavigate={handleNavigation}
-                      user={mapUserForComponents(user)}
-                      onLogout={handleLogout}
-                    />
-                  )}
                   <div className="relative z-10">
                     {renderMainContent()}
                   </div>
@@ -606,14 +525,6 @@ function Router() {
                 }
                 return (
                   <div className="min-h-screen relative">
-                    {user && user.gamertag && (
-                      <GameNavigation
-                        currentPage={currentPage as any}
-                        onNavigate={handleNavigation}
-                        user={mapUserForComponents(user as User) as any}
-                        onLogout={handleLogout}
-                      />
-                    )}
                     <div className="relative z-10">
                       {renderMainContent()}
                     </div>
@@ -629,14 +540,6 @@ function Router() {
               }
               return (
                 <div className="min-h-screen relative">
-                  {mapUserForComponents(user as User | null) && (
-                    <GameNavigation
-                      currentPage={currentPage as any}
-                      onNavigate={handleNavigation}
-                      user={mapUserForComponents(user as User | null) as any}
-                      onLogout={handleLogout}
-                    />
-                  )}
                   <div className="relative z-10">
                     {renderMainContent()}
                   </div>
@@ -651,14 +554,48 @@ function Router() {
               }
               return (
                 <div className="min-h-screen relative">
-                  {user && user.gamertag && (
-                    <GameNavigation
-                      currentPage="search"
-                      onNavigate={handleNavigation}
-                      user={mapUserForComponents(user)}
-                      onLogout={handleLogout}
-                    />
-                  )}
+                  <div className="relative z-10">
+                    {renderMainContent()}
+                  </div>
+                </div>
+              );
+            }}
+          </Route>
+          <Route path="/messages">
+            {() => {
+              if (currentPage !== "messages") {
+                setCurrentPage("messages");
+              }
+              return (
+                <div className="min-h-screen relative">
+                  <div className="relative z-10">
+                    {renderMainContent()}
+                  </div>
+                </div>
+              );
+            }}
+          </Route>
+          <Route path="/groups">
+            {() => {
+              if (currentPage !== "groups") {
+                setCurrentPage("groups");
+              }
+              return (
+                <div className="min-h-screen relative">
+                  <div className="relative z-10">
+                    {renderMainContent()}
+                  </div>
+                </div>
+              );
+            }}
+          </Route>
+          <Route path="/tournaments">
+            {() => {
+              if (currentPage !== "tournaments") {
+                setCurrentPage("tournaments");
+              }
+              return (
+                <div className="min-h-screen relative">
                   <div className="relative z-10">
                     {renderMainContent()}
                   </div>
@@ -673,14 +610,6 @@ function Router() {
               }
               return (
                 <div className="min-h-screen relative">
-                  {mapUserForComponents(user as User | null) && (
-                    <GameNavigation
-                      currentPage={currentPage as any}
-                      onNavigate={handleNavigation}
-                      user={mapUserForComponents(user as User | null) as any}
-                      onLogout={handleLogout}
-                    />
-                  )}
                   <div className="relative z-10">
                     {renderMainContent()}
                   </div>
@@ -690,22 +619,11 @@ function Router() {
           </Route>
           <Route path="/feedback">
             {() => {
-              if (isFeatureLocked("feedback")) {
-                return <LockedFeaturePage featureName="feedback" description="The feedback feature has been locked." />;
-              }
               if (currentPage !== "feedback") {
                 setCurrentPage("feedback");
               }
               return (
                 <div className="min-h-screen relative">
-                  {mapUserForComponents(user as User | null) && (
-                    <GameNavigation
-                      currentPage={currentPage as any}
-                      onNavigate={handleNavigation}
-                      user={mapUserForComponents(user as User | null) as any}
-                      onLogout={handleLogout}
-                    />
-                  )}
                   <div className="relative z-10">
                     {renderMainContent()}
                   </div>
@@ -713,72 +631,27 @@ function Router() {
               );
             }}
           </Route>
-          {isFeatureVisible("groups") && (
-            <Route path="/groups">
-              {() => {
-                if (currentPage !== "groups") {
-                  setCurrentPage("groups");
-                }
-                return (
-                  <div className="min-h-screen relative">
-                    {user && user.gamertag && (
-                      <GameNavigation
-                        currentPage={currentPage as any}
-                        onNavigate={handleNavigation}
-                        user={mapUserForComponents(user as User) as any}
-                        onLogout={handleLogout}
-                      />
-                    )}
-                    <div className="relative z-10">
-                      {renderMainContent()}
-                    </div>
-                  </div>
-                );
-              }}
-            </Route>
-          )}
-          {isFeatureVisible("tournaments") && (
-            <Route path="/tournaments">
-              {() => {
-                if (isFeatureLocked("tournaments")) {
-                  return <LockedFeaturePage featureName="tournaments" description="The tournaments feature has been locked." />;
-                }
-                if (currentPage !== "tournaments") {
-                  setCurrentPage("tournaments");
-                }
-                return (
-                  <div className="min-h-screen relative">
-                    {user && user.gamertag && (
-                      <GameNavigation
-                        currentPage={currentPage as any}
-                        onNavigate={handleNavigation}
-                        user={mapUserForComponents(user as User) as any}
-                        onLogout={handleLogout}
-                      />
-                    )}
-                    <div className="relative z-10">
-                      {renderMainContent()}
-                    </div>
-                  </div>
-                );
-              }}
-            </Route>
-          )}
-          <Route path="/messages">
+          <Route path="/profile">
             {() => {
-              if (currentPage !== "messages") {
-                setCurrentPage("messages");
+              if (currentPage !== "profile") {
+                setCurrentPage("profile");
               }
               return (
                 <div className="min-h-screen relative">
-                  {mapUserForComponents(user as User | null) && (
-                    <GameNavigation
-                      currentPage={currentPage as any}
-                      onNavigate={handleNavigation}
-                      user={mapUserForComponents(user as User | null) as any}
-                      onLogout={handleLogout}
-                    />
-                  )}
+                  <div className="relative z-10">
+                    {renderMainContent()}
+                  </div>
+                </div>
+              );
+            }}
+          </Route>
+          <Route path="/settings">
+            {() => {
+              if (currentPage !== "settings") {
+                setCurrentPage("settings");
+              }
+              return (
+                <div className="min-h-screen relative">
                   <div className="relative z-10">
                     {renderMainContent()}
                   </div>
@@ -800,75 +673,6 @@ function Router() {
               );
             }}
           </Route>
-          <Route path="/discover">
-            {() => {
-              if (isFeatureLocked("discover")) {
-                return <LockedFeaturePage featureName="discover" description="The discover feature has been locked." />;
-              }
-              if (currentPage !== "search") {
-                setCurrentPage("search");
-              }
-              return (
-                <div className="min-h-screen relative">
-                  {mapUserForComponents(user as User | null) && (
-                    <GameNavigation
-                      currentPage={currentPage as any}
-                      onNavigate={handleNavigation}
-                      user={mapUserForComponents(user as User | null) as any}
-                      onLogout={handleLogout}
-                    />
-                  )}
-                  <div className="relative z-10">
-                    {renderMainContent()}
-                  </div>
-                </div>
-              );
-            }}
-          </Route>
-          <Route path="/profile">
-            {() => {
-              if (currentPage !== "profile") {
-                setCurrentPage("profile");
-              }
-              return (
-                <div className="min-h-screen relative">
-                  {mapUserForComponents(user as User | null) && (
-                    <GameNavigation
-                      currentPage={currentPage as any}
-                      onNavigate={handleNavigation}
-                      user={mapUserForComponents(user as User | null) as any}
-                      onLogout={handleLogout}
-                    />
-                  )}
-                  <div className="relative z-10">
-                    {renderMainContent()}
-                  </div>
-                </div>
-              );
-            }}
-          </Route>
-          <Route path="/settings">
-            {() => {
-              if (currentPage !== "settings") {
-                setCurrentPage("settings");
-              }
-              return (
-                <div className="min-h-screen relative">
-                  {mapUserForComponents(user as User | null) && (
-                    <GameNavigation
-                      currentPage={currentPage as any}
-                      onNavigate={handleNavigation}
-                      user={mapUserForComponents(user as User | null) as any}
-                      onLogout={handleLogout}
-                    />
-                  )}
-                  <div className="relative z-10">
-                    {renderMainContent()}
-                  </div>
-                </div>
-              );
-            }}
-          </Route>
           <Route path="/">
             {() => {
               if (currentPage !== "home") {
@@ -876,14 +680,6 @@ function Router() {
               }
               return (
                 <div className="min-h-screen relative">
-                  {mapUserForComponents(user as User | null) && (
-                    <GameNavigation
-                      currentPage={currentPage as any}
-                      onNavigate={handleNavigation}
-                      user={mapUserForComponents(user as User | null) as any}
-                      onLogout={handleLogout}
-                    />
-                  )}
                   <div className="relative z-10">
                     {renderMainContent()}
                   </div>
@@ -892,100 +688,47 @@ function Router() {
             }}
           </Route>
         </>
-      ) : null}
+      ) : (
+        <Route path="/" component={LandingPage} />
+      )}
       <Route component={NotFound} />
     </Switch>
   );
 }
 
-function BackgroundRenderer() {
-  const { background } = useBackground();
-  
-  if (background === "webgl") {
-    return <WebGLStarBackground />;
-  }
-  
-  if (background === "solid") {
-    return <div className="fixed inset-0 bg-background -z-10 pointer-events-none" />;
-  }
-  
-  return <StarBackground />;
-}
-
-function App() {
-  const [, setLocation] = useLocation();
-  const [isOverlayVisible, setIsOverlayVisible] = useState(() => {
-    return localStorage.getItem('voice-overlay-enabled') === 'true';
-  });
-
-  // Register service worker for PWA and push notifications
-  useEffect(() => {
-    registerServiceWorker();
-    initializeAdMob();
-    // Show app open ad when app initializes (native platforms only)
-    showAppOpenAd();
-  }, []);
-
-  // Subscribe to overlay state changes
-  useEffect(() => {
-    const unsubscribe = subscribeToOverlayState((enabled) => {
-      setIsOverlayVisible(enabled);
-    });
-    return unsubscribe;
-  }, []);
-
-  // Listen for navigation messages from service worker
-  useEffect(() => {
-    const handleMessage = (event: MessageEvent) => {
-      if (event.data && event.data.type === 'NAVIGATE') {
-        const { url } = event.data;
-        setLocation(url);
-      }
-    };
-
-    navigator.serviceWorker?.addEventListener('message', handleMessage);
-
-    return () => {
-      navigator.serviceWorker?.removeEventListener('message', handleMessage);
-    };
-  }, [setLocation]);
-
-  const handleCloseOverlay = async () => {
-    const VoiceOverlay = (await import('@/lib/voice-overlay-plugin')).default;
-    await VoiceOverlay.disableOverlay();
+export default function App() {
+  const style = {
+    "--sidebar-width": "16rem",
+    "--sidebar-width-icon": "3rem",
   };
 
   return (
     <QueryClientProvider client={queryClient}>
-      <TestAdsProvider>
-        <HMSProvider>
-          <ThemeProvider defaultTheme="dark" storageKey="gamematch-ui-theme">
-            <BackgroundProvider>
-              <LayoutProvider>
-                <TooltipProvider>
-                {/* Background layer */}
-                <BackgroundRenderer />
-
-                {/* Foreground content */}
-                <Router />
-                <Toaster />
-                
-                {/* Floating voice overlay */}
-                <FloatingVoiceOverlay
-                  isVisible={isOverlayVisible}
-                  onClose={handleCloseOverlay}
-                />
-                
-                {/* Rewards overlay - visible on all pages */}
-                <RewardsOverlay />
-              </TooltipProvider>
+      <ThemeProvider defaultTheme="dark" storageKey="vite-ui-theme">
+        <TooltipProvider>
+          <BackgroundProvider>
+            <LayoutProvider>
+              <SidebarProvider style={style as React.CSSProperties}>
+                <div className="flex h-screen w-full">
+                  <AppSidebar />
+                  <div className="flex flex-col flex-1 overflow-hidden">
+                    <header className="flex items-center p-2 border-b h-14 shrink-0">
+                      <SidebarTrigger />
+                      <div className="ml-auto">
+                        <ThemeToggle />
+                      </div>
+                    </header>
+                    <main className="flex-1 overflow-y-auto">
+                      <Router />
+                    </main>
+                  </div>
+                </div>
+              </SidebarProvider>
+              <Toaster />
             </LayoutProvider>
           </BackgroundProvider>
-        </ThemeProvider>
-      </HMSProvider>
-      </TestAdsProvider>
+        </TooltipProvider>
+      </ThemeProvider>
     </QueryClientProvider>
   );
 }
-
-export default App;
