@@ -57,6 +57,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
   await setupAuth(app);
   registerAuthRoutes(app);
 
+  // Serve static files (after auth routes)
+  if (process.env.NODE_ENV === "production" && process.env.BACKEND_ONLY !== "true") {
+    // These paths are handled by the serveStatic in index.ts, but let's ensure routes don't conflict
+  }
+
   // Use JWT middleware for native app support
   app.use(jwtAuthMiddleware);
 

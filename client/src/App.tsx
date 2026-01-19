@@ -708,22 +708,24 @@ export default function App() {
         <TooltipProvider>
           <BackgroundProvider>
             <LayoutProvider>
-              <SidebarProvider style={style as React.CSSProperties}>
-                <div className="flex h-screen w-full">
-                  <AppSidebar />
-                  <div className="flex flex-col flex-1 overflow-hidden">
-                    <header className="flex items-center p-2 border-b h-14 shrink-0">
-                      <SidebarTrigger />
-                      <div className="ml-auto">
-                        <ThemeToggle />
-                      </div>
-                    </header>
-                    <main className="flex-1 overflow-y-auto">
-                      <Router />
-                    </main>
+              <TestAdsProvider>
+                <SidebarProvider style={style as React.CSSProperties}>
+                  <div className="flex h-screen w-full">
+                    <AppSidebar />
+                    <div className="flex flex-col flex-1 overflow-hidden">
+                      <header className="flex items-center p-2 border-b h-14 shrink-0">
+                        <SidebarTrigger />
+                        <div className="ml-auto">
+                          <ThemeToggle />
+                        </div>
+                      </header>
+                      <main className="flex-1 overflow-y-auto">
+                        <Router />
+                      </main>
+                    </div>
                   </div>
-                </div>
-              </SidebarProvider>
+                </SidebarProvider>
+              </TestAdsProvider>
               <Toaster />
             </LayoutProvider>
           </BackgroundProvider>
